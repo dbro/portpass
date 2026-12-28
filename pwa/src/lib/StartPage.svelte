@@ -2,7 +2,7 @@
   import { onMount } from 'svelte'
   import { get as idbGet, set as idbSet } from 'idb-keyval'
   import { openDatabase, createDatabase, closeDatabase, getDatabaseData, getDatabaseInfo, loadVaultFile } from '../wasm.js'
-  import { selectedFile, dbItems, secondaryVaults } from '../store.js'
+  import { selectedFile, dbItems, secondaryVaults, toast } from '../store.js'
   import {
     isBiometricSupported, isBiometricEnrolled, isBiometricEnrolledForFile,
     enrollBiometric, unlockWithBiometric, clearBiometricForFile,
@@ -13,11 +13,13 @@
 
   let { onopened, autoBiometric = true, isPopup = false } = $props()
 
+  const appVersion = (__APP_VERSION__.match(/^v?\d+\.\d+\.\d+/) ?? [__APP_VERSION__])[0]
+
   function focusOnMount(node, condition = true) {
     if (condition) setTimeout(() => node.focus(), 0)
   }
 
-  // 'landing' | 'unlock' | 'creating' | 'offer-biometric'
+  // 'landing' | 'unlock' | 'creating'
   let mode       = $state('landing')
   let fileHandle = $state(null)
   let password   = $state('')
@@ -27,6 +29,7 @@
 
   let biometricAvailable = $state(false)
   let biometricEnrolled  = $state(false)
+  let enrollOnUnlock     = $state(false)
 
   const supportsFilePicker = typeof window !== 'undefined' && typeof window.showOpenFilePicker === 'function'
 
@@ -73,6 +76,7 @@
       mode = 'unlock'
       error = ''
       password = ''
+      enrollOnUnlock = false
       biometricEnrolled = await isBiometricEnrolledForFile(fileHandle.name)
     } catch (e) {
       if (e.name !== 'AbortError') error = e.message
@@ -95,22 +99,8 @@
       await unlock()
     } else {
       password = ''
+      enrollOnUnlock = false
       biometricEnrolled = await isBiometricEnrolledForFile(file.name)
-    }
-  }
-
-  // After a successful vault open, check whether to offer biometric enrollment.
-  // The offer is shown at most once per vault file — if dismissed, the user can
-  // enable biometric/PIN unlock later from the vault settings sheet.
-  function afterUnlock() {
-    const fname = fallbackFile?.name ?? fileHandle?.name
-    const offerKey = `biometric-offered-${fname}`
-    if (biometricAvailable && !biometricEnrolled && !localStorage.getItem(offerKey)) {
-      localStorage.setItem(offerKey, '1')
-      mode = 'offer-biometric'
-    } else {
-      password = ''
-      onopened()
     }
   }
 
@@ -145,6 +135,20 @@
         buf = await file.arrayBuffer()
       }
       const vaultUuid = openDatabase(new Uint8Array(buf), password)
+      if (enrollOnUnlock && biometricAvailable && !biometricEnrolled) {
+        try {
+          const fname = fallbackFile?.name ?? fileHandle?.name
+          await enrollBiometric(password, vaultUuid, fname)
+          biometricEnrolled = true
+        } catch (e) {
+          console.error(e)
+          toast.set({
+            message: e.name === 'NotAllowedError'
+              ? 'Biometric/PIN setup cancelled.'
+              : `Biometric/PIN setup failed: ${e.message}`,
+          })
+        }
+      }
       dbItems.set(getDatabaseData(vaultUuid))
       if (fallbackFile) {
         selectedFile.set({ handle: null, name: fallbackFile.name, readonly: true, uuid: vaultUuid })
@@ -155,12 +159,13 @@
         try { await pushRecentHandle(fileHandle, vaultUuid) } catch {}
         await autoUnlockSecondaries(vaultUuid)
       }
-      afterUnlock()
+      enrollOnUnlock = false
+      onopened()
     } catch (e) {
       error = 'Wrong password or invalid file.'
       console.error(e)
     } finally {
-      if (mode !== 'offer-biometric') password = ''
+      password = ''
       busy = false
     }
   }
@@ -243,28 +248,6 @@
     }
   }
 
-  async function enableBiometric() {
-    if (!password) {
-      error = 'Enable biometric/PIN unlock later from vault settings.'
-      return
-    }
-    busy = true; error = ''
-    try {
-      const info = getDatabaseInfo($selectedFile?.uuid ?? '')
-      const fname = fallbackFile?.name ?? fileHandle?.name
-      await enrollBiometric(password, info?.uuid, fname)
-      biometricEnrolled = true
-      password = ''
-      onopened()
-    } catch (e) {
-      error = e.message
-      console.error(e)
-    } finally {
-      password = ''
-      busy = false
-    }
-  }
-
   async function create() {
     if (!password) return
     busy = true; error = ''
@@ -335,7 +318,7 @@
   }
 
   function switchFile() {
-    fileHandle = null; fallbackFile = null; rememberedName = null; password = ''; error = ''; mode = 'landing'
+    fileHandle = null; fallbackFile = null; rememberedName = null; password = ''; enrollOnUnlock = false; error = ''; mode = 'landing'
     secondaryVaults.set([])
   }
 
@@ -344,7 +327,7 @@
       const handles = (await idbGet('recentHandles')) ?? []
       await idbSet('recentHandles', handles.filter(h => h.handle?.name !== fileHandle?.name))
     } catch {}
-    fileHandle = null; password = ''; mode = 'landing'
+    fileHandle = null; password = ''; enrollOnUnlock = false; mode = 'landing'
     error = 'Vault file not found — it may have been moved or deleted.'
   }
 </script>
@@ -418,6 +401,13 @@
         </button>
       </div>
 
+      {#if biometricAvailable && !biometricEnrolled}
+        <label class="unlock-biometric-opt">
+          <input type="checkbox" bind:checked={enrollOnUnlock} disabled={busy} />
+          <span>Enable biometric/PIN unlock</span>
+        </label>
+      {/if}
+
       {#if error}<div class="unlock-error">{error}</div>{/if}
 
       <button class="btn btn-primary" disabled={!password || busy} onclick={unlock}>
@@ -427,31 +417,7 @@
       <button class="btn-text muted" style="margin-top:auto" onclick={switchFile}>
         Open a different vault
       </button>
-    </div>
-  </div>
-
-{:else if mode === 'offer-biometric'}
-  <div class="unlock-screen">
-    <div class="unlock-stack">
-      <div class="unlock-mark"><Icon name="face-id" size={28}/></div>
-      <div class="unlock-vault">Enable biometric/PIN unlock?</div>
-      <div class="unlock-sub muted" style="text-align:left;max-width:320px">
-        Skip typing your master password each time you open Portpass. Your device will offer one or more options:
-      </div>
-      <ul class="offer-list muted">
-        <li>Fingerprint or face recognition</li>
-        <li>Device PIN</li>
-        <li>iCloud Keychain / Google Password Manager <span class="offer-note">(syncs a key to the cloud)</span></li>
-      </ul>
-      <div class="offer-footer muted">You can disable this at any time from the vault settings.</div>
-
-      {#if error}<div class="unlock-error">{error}</div>{/if}
-
-      <button class="btn btn-primary" disabled={!password || busy} onclick={enableBiometric}>
-        {busy ? 'Setting up…' : 'Enable biometric/PIN unlock'}
-      </button>
-
-      <button class="btn-text muted" onclick={() => { password = ''; onopened() }}>Not now</button>
+      <div class="unlock-version muted">Portpass {appVersion}</div>
     </div>
   </div>
 

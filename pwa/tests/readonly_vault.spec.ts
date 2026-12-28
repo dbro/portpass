@@ -41,11 +41,6 @@ async function openFallbackVault(page: Page) {
   await page.getByPlaceholder('Master password').fill('three3#;')
   await page.getByRole('button', { name: 'Unlock' }).click()
 
-  const notNow = page.getByRole('button', { name: 'Not now' })
-  if (await notNow.isVisible({ timeout: 3000 }).catch(() => false)) {
-    await notNow.click()
-  }
-
   await expect(page.getByPlaceholder('Search vault')).toBeVisible({ timeout: 10000 })
 }
 
@@ -114,8 +109,6 @@ test.describe('Read-only vault (fallback file input)', () => {
     await fc.setFiles(THREE_DB_PATH)
     await page.getByPlaceholder('Master password').fill('three3#;')
     await page.getByRole('button', { name: 'Unlock' }).click()
-    const notNow = page.getByRole('button', { name: 'Not now' })
-    if (await notNow.isVisible({ timeout: 3000 }).catch(() => false)) await notNow.click()
     await expect(page.getByPlaceholder('Search vault')).toBeVisible({ timeout: 10000 })
 
     await page.locator('.record-row').first().click()
@@ -144,8 +137,6 @@ test.describe('Read-only vault (fallback file input)', () => {
     await fc.setFiles(THREE_DB_PATH)
     await page.getByPlaceholder('Master password').fill('three3#;')
     await page.getByRole('button', { name: 'Unlock' }).click()
-    const notNow = page.getByRole('button', { name: 'Not now' })
-    if (await notNow.isVisible({ timeout: 3000 }).catch(() => false)) await notNow.click()
     await expect(page.getByPlaceholder('Search vault')).toBeVisible({ timeout: 10000 })
 
     await page.locator('.record-row').first().click()
@@ -162,7 +153,7 @@ test.describe('Read-only vault (fallback file input)', () => {
 
 test.describe('Biometric/PIN unlock on fallback path (iOS)', () => {
 
-  test('biometric offer appears after fallback vault unlock', async ({ page }) => {
+  test('biometric opt-in checkbox appears on fallback unlock screen', async ({ page }) => {
     await setupBiometricMock(page)
     await page.addInitScript(() => {
       delete (window as any).showOpenFilePicker
@@ -174,10 +165,10 @@ test.describe('Biometric/PIN unlock on fallback path (iOS)', () => {
       page.getByRole('button', { name: 'Open vault file' }).click(),
     ])
     await fc.setFiles(THREE_DB_PATH)
-    await page.getByPlaceholder('Master password').fill('three3#;')
-    await page.getByRole('button', { name: 'Unlock' }).click()
 
-    await expect(page.getByText('Enable biometric/PIN unlock?')).toBeVisible({ timeout: 10000 })
+    const checkbox = page.getByLabel('Enable biometric/PIN unlock')
+    await expect(checkbox).toBeVisible({ timeout: 5000 })
+    await expect(checkbox).not.toBeChecked()
   })
 
   test('biometric button appears on file re-selection when enrolled', async ({ page }) => {
@@ -192,10 +183,9 @@ test.describe('Biometric/PIN unlock on fallback path (iOS)', () => {
       page.getByRole('button', { name: 'Open vault file' }).click(),
     ])
     await fc1.setFiles(THREE_DB_PATH)
+    await page.getByLabel('Enable biometric/PIN unlock').check()
     await page.getByPlaceholder('Master password').fill('three3#;')
     await page.getByRole('button', { name: 'Unlock' }).click()
-    await expect(page.getByText('Enable biometric/PIN unlock?')).toBeVisible({ timeout: 10000 })
-    await page.getByRole('button', { name: 'Enable biometric/PIN unlock' }).click()
     await expect(page.getByPlaceholder('Search vault')).toBeVisible({ timeout: 10000 })
 
     await lockVault(page)
@@ -223,10 +213,9 @@ test.describe('Biometric/PIN unlock on fallback path (iOS)', () => {
       page.getByRole('button', { name: 'Open vault file' }).click(),
     ])
     await fc1.setFiles(THREE_DB_PATH)
+    await page.getByLabel('Enable biometric/PIN unlock').check()
     await page.getByPlaceholder('Master password').fill('three3#;')
     await page.getByRole('button', { name: 'Unlock' }).click()
-    await expect(page.getByText('Enable biometric/PIN unlock?')).toBeVisible({ timeout: 10000 })
-    await page.getByRole('button', { name: 'Enable biometric/PIN unlock' }).click()
     await expect(page.getByPlaceholder('Search vault')).toBeVisible({ timeout: 10000 })
 
     await lockVault(page)
