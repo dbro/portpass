@@ -57,11 +57,6 @@ export async function openVault(
   await page.getByRole('button', { name: 'Open vault file' }).click()
   await page.getByPlaceholder('Master password').fill(password)
   await page.getByRole('button', { name: 'Unlock' }).click()
-  // If the biometric offer screen appears, dismiss it
-  const notNow = page.getByRole('button', { name: 'Not now' })
-  if (await notNow.isVisible({ timeout: 3000 }).catch(() => false)) {
-    await notNow.click()
-  }
   await expect(page.getByPlaceholder('Search vault')).toBeVisible({ timeout: 10000 })
 }
 

@@ -112,9 +112,15 @@
 }
 @keyframes unlock-shimmer-slide { from { transform: translateX(-300%); } to { transform: translateX(400%); } }
 @keyframes unlock-fadein { from { opacity: 0; } to { opacity: 1; } }
-.vault-app .offer-list { font-size: 14px; padding-left: 20px; margin: 0; display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 320px; }
-.vault-app .offer-note { font-size: 12px; }
-.vault-app .offer-footer { font-size: 13px; text-align: center; }
+.vault-app .unlock-biometric-opt {
+  width: 100%; display: flex; align-items: center; gap: 10px;
+  font-size: 14px; color: var(--text-muted); cursor: pointer;
+  user-select: none; padding: 2px;
+}
+.vault-app .unlock-biometric-opt input[type="checkbox"] {
+  width: 17px; height: 17px; margin: 0; accent-color: var(--accent); cursor: pointer; flex: 0 0 auto;
+}
+.vault-app .unlock-biometric-opt:has(input:checked) { color: var(--text); }
 .vault-app .unlock-or { font-size: 13px; margin: 16px 0 4px; }
 .vault-app .btn-biometric { width: 100%; }
 .vault-app .unlock-pw {
@@ -130,6 +136,7 @@
 .vault-app .unlock-pw:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .vault-app .unlock-screen .btn-primary { width: 100%; margin-top: 4px; }
 .vault-app .unlock-screen .btn-text { width: 100%; padding: 16px 0; }
+.vault-app .unlock-version { font-size: 12px; opacity: 0.65; margin-top: -6px; }
 .vault-app .unlock-error { font-size: 14px; color: var(--danger); text-align: center; }
 
 /* START LANDING */

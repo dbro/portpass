@@ -43,7 +43,7 @@ async function setupThreeFilePicker(page: Page) {
   }, THREE_B64)
 }
 
-// Open three.dat, unlock, and enroll fast unlock via the offer screen.
+// Open three.dat, check the biometric opt-in checkbox, and unlock.
 // Leaves the dashboard visible.
 async function openVaultAndEnroll(page: Page) {
   await setupBiometricMock(page)
@@ -51,15 +51,16 @@ async function openVaultAndEnroll(page: Page) {
   await page.goto('/portpass/')
 
   await page.getByRole('button', { name: 'Open vault file' }).click()
+  const checkbox = page.getByLabel('Enable biometric/PIN unlock')
+  await expect(checkbox).toBeVisible()
+  await expect(checkbox).not.toBeChecked()
+  await checkbox.check()
   await page.getByPlaceholder('Master password').fill('three3#;')
   await page.getByRole('button', { name: 'Unlock' }).click()
-
-  await expect(page.getByText('Enable biometric/PIN unlock?')).toBeVisible({ timeout: 10000 })
-  await page.getByRole('button', { name: 'Enable biometric/PIN unlock' }).click()
   await expect(page.getByPlaceholder('Search vault')).toBeVisible({ timeout: 10000 })
 }
 
-// Open three.dat, unlock, and dismiss the offer screen without enrolling.
+// Open three.dat and unlock without checking biometric opt-in (default unchecked).
 // Leaves the dashboard visible.
 async function openVaultNoEnroll(page: Page) {
   await setupBiometricMock(page)
@@ -67,11 +68,9 @@ async function openVaultNoEnroll(page: Page) {
   await page.goto('/portpass/')
 
   await page.getByRole('button', { name: 'Open vault file' }).click()
+  await expect(page.getByLabel('Enable biometric/PIN unlock')).not.toBeChecked()
   await page.getByPlaceholder('Master password').fill('three3#;')
   await page.getByRole('button', { name: 'Unlock' }).click()
-
-  await expect(page.getByText('Enable biometric/PIN unlock?')).toBeVisible({ timeout: 10000 })
-  await page.getByRole('button', { name: 'Not now' }).click()
   await expect(page.getByPlaceholder('Search vault')).toBeVisible({ timeout: 10000 })
 }
 
@@ -202,6 +201,39 @@ test.describe('Biometric/PIN unlock', () => {
 
     await expect(page.locator('.unlock-error')).toContainText('out of date', { timeout: 10000 })
     await expect(page.locator('.btn-biometric')).not.toBeVisible()
+    await expect(page.getByLabel('Enable biometric/PIN unlock')).toBeVisible()
+    await expect(page.getByLabel('Enable biometric/PIN unlock')).not.toBeChecked()
+  })
+
+  test('cancelled biometric setup during unlock still opens vault without enrolling', async ({ page }) => {
+    await setupBiometricMock(page)
+    await setupThreeFilePicker(page)
+    await page.addInitScript(() => {
+      navigator.credentials.create = async () => {
+        throw Object.assign(new Error('User cancelled'), { name: 'NotAllowedError' })
+      }
+    })
+    await page.goto('/portpass/')
+
+    await page.getByRole('button', { name: 'Open vault file' }).click()
+    await page.getByLabel('Enable biometric/PIN unlock').check()
+    await page.getByPlaceholder('Master password').fill('three3#;')
+    await page.getByRole('button', { name: 'Unlock' }).click()
+
+    await expect(page.getByPlaceholder('Search vault')).toBeVisible({ timeout: 10000 })
+    await page.locator('.vault-pill').click()
+    await page.locator('.vault-card').first().click()
+    await expect(page.locator('.vault-toggle-help')).not.toHaveText('Enabled')
+  })
+
+  test('unlock checkbox is hidden when biometric is already enrolled', async ({ page }) => {
+    await openVaultAndEnroll(page)
+    await lockVault(page)
+
+    await page.getByRole('button', { name: 'Open a different vault' }).click()
+    await page.getByRole('button', { name: 'Open vault file' }).click()
+    await expect(page.locator('.btn-biometric')).toBeVisible({ timeout: 5000 })
+    await expect(page.getByLabel('Enable biometric/PIN unlock')).not.toBeVisible()
   })
 
   test('cancelled biometric prompt does not clear enrollment', async ({ page }) => {
